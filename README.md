@@ -5,7 +5,7 @@ Original authors: Andrew M. Fiore & James W. Swan (MIT) [1].
 >  Note: The original FSD code contains errors in the lubrication, mobility, precondition and Brownian calculations.
 >  This version tries to fix those issues and improve the overall performance and clarity.
 >  Furthermore, the solver has been adapted to simulate active matter based on the *Active Stokesian Dynamics* framework [2]. 
->  Some recent publications using data generated from this solver is listed in [3-5].
+>  Some recent publications using data generated from this solver are listed in [3-6].
 >  Feel free to let me know if you used our code and would like your paper to be listed here.
 
 A brief summary of the main files is given below. Main structure:
@@ -45,8 +45,7 @@ Auxiliary functions:
 
 Detailed instructions can be found in the supplemental material of Andrew's JFM [1],
 which still apply to the current version.
-We are working on upgrading the codebase to the latest toolchains,
-and will update the source code when ready.
+We will provide an upgraded codebase later.
 
 ### Disclaimer
 
@@ -64,4 +63,5 @@ I would also like to thank William Torre (Utrecht) for discussions about the sol
 2. Elfring & Brady (2022). [*Journal of Fluid Mechanics*, 952, A19.](https://doi.org/10.1017/jfm.2022.909)
 3. Ge & Elfring (2022). [*Physical Review E*, 106, 054616 (2022)](https://doi.org/10.1103/PhysRevE.106.054616)
 4. Ge & Elfring (2025). [*Journal of Fluid Mechanics*, 1003, A17.](https://doi.org/10.1017/jfm.2024.1071)
-5. Ge, Brady & Elfring (2025). To appear in [*Physical Review Letters*.](https://doi.org/10.1103/54qq-1s51)
+5. Ge, Brady & Elfring (2025). [*Physical Review Letters*, 135, 238302.](https://doi.org/10.1103/54qq-1s51)
+6. Ge & Elfring (2026). [*Journal of Fluid Mechanics*, 1047, A62.](https://doi.org/10.1017/jfm.2026.12324)
