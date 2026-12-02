@@ -438,9 +438,12 @@ void Brownian_NearField_Force(Scalar *d_FBnf, // output
   curandGenerator_t gen;
   unsigned int N_random = 6*group_size;                           //6 because force (3) and torque (3)
   float std_bro = sqrtf( 2.0 * bro_data->T / dt );                //standard deviation of the Brownian force
-  curandCreateGenerator(&gen, CURAND_RNG_PSEUDO_PHILOX4_32_10);   //fastest generator
-  curandSetPseudoRandomGeneratorSeed(gen, bro_data->seed_nf);     //set the seed (different from the ff)
-  curandGenerateNormal(gen, d_Psi_nf, N_random, 0.0f, std_bro);   //mean 0, std as specified
+  Brownian_CheckCurand( curandCreateGenerator(&gen, CURAND_RNG_PSEUDO_PHILOX4_32_10),   //fastest generator
+			"Brownian_NearField_Force (create)" );
+  Brownian_CheckCurand( curandSetPseudoRandomGeneratorSeed(gen, bro_data->seed_nf),     //set the seed (different from the ff)
+			"Brownian_NearField_Force (seed)" );
+  Brownian_CheckCurand( curandGenerateNormal(gen, d_Psi_nf, N_random, 0.0f, std_bro),   //mean 0, std as specified; 6N is even
+			"Brownian_NearField_Force (generate)" );
   curandDestroyGenerator(gen);  
   
   

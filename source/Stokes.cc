@@ -122,7 +122,11 @@ void Stokes::setParams()
 	m_m_Lanczos_ff = 2;
 	m_m_Lanczos_nf = 2;
 
-	m_rfd_epsilon = m_error;
+	// Displacement of the random finite difference (Integrator_RFD), in radii. Independent of
+	// the solver tolerance: the difference of the two solves is solved for directly, so its
+	// accuracy does not depend on error/epsilon. 1e-3 resolves the displacement in single
+	// precision and stays below the regularized lubrication gap.
+	m_rfd_epsilon = 1.0e-3;
 
 	// At first only need to add identity, then increase if necessary  (used in Precondition.cu for the Cholesky decomposition)
 	m_ichol_relaxer = 1.0;
@@ -1014,7 +1018,8 @@ void Stokes::AllocateWorkSpaces(){
 	cudaMalloc( (void**)&dot_sum, grid_for_dot*sizeof(Scalar) );
 
 	//zhoge: 11N for the real space noise, 6NxNyNz for the wave sapce noise
-	cudaMalloc( (void**)&m_work_bro_gauss,		(11*group_size + 6*m_Nx*m_Ny*m_Nz) * sizeof(float) );  
+	// (+1: cuRAND needs an even count, see Brownian_EvenCount in Helper_Brownian.cuh)
+	cudaMalloc( (void**)&m_work_bro_gauss,		(11*group_size + 6*m_Nx*m_Ny*m_Nz + 1) * sizeof(float) );  
 
 	// Variables for far-field Lanczos iteration
 	cudaMalloc( (void**)&m_work_bro_ff_psi,		3*group_size * sizeof(Scalar4) );
@@ -1028,6 +1033,7 @@ void Stokes::AllocateWorkSpaces(){
 	//zhoge: RFD storage (Brownian drift)
 	cudaMalloc( (void**)&m_work_rfd_rhs, 17*group_size*sizeof(float) );
 	cudaMalloc( (void**)&m_work_rfd_sol, 17*group_size*sizeof(float) );
+	cudaMalloc( (void**)&m_work_rfd_tmp, 17*group_size*sizeof(float) );
 
 	//zhoge: RK2 midstep storage
 	cudaMalloc( (void**)&m_work_pos_rk1, group_size*sizeof(Scalar4) );
@@ -1083,6 +1089,7 @@ void Stokes::FreeWorkSpaces(){
 
 	cudaFree( m_work_rfd_rhs );
 	cudaFree( m_work_rfd_sol );
+	cudaFree( m_work_rfd_tmp );
 
 	cudaFree( m_work_pos_rk1 );
 	cudaFree( m_work_ori_rk1 );
@@ -1457,7 +1464,8 @@ void Stokes::integrateStepOne(unsigned int timestep)
 			     float(m_T->getValue(timestep)),
 			     m_rfd_epsilon,
 			     m_work_rfd_rhs,
-			     m_work_rfd_sol
+			     m_work_rfd_sol,
+			     m_work_rfd_tmp
   };
   BrownianData *bro_data = &bro_struct;
 

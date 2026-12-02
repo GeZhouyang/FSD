@@ -18,6 +18,8 @@
 #include "Helper_Mobility.cuh"
 #include "Helper_Precondition.cuh"
 #include "Helper_Saddle.cuh"
+#include "Helper_Brownian.cuh"   // Brownian_CheckCurand
+#include "Saddle.cuh"            // Saddle_Multiply (RFD)
 
 #include <curand.h>
 #include <cuda_runtime.h>
@@ -567,7 +569,7 @@ void Integrator_RFD( float *d_Divergence, //size 11N, but only the first 6N are 
   dim3 threads = ker_data->particle_threads;
 	
   // Displacements for central RFD are (+/-) epsilon/2.0 * d_psi
-  float epsilon = bro_data->rfd_epsilon;  //same as solver tolerance
+  float epsilon = bro_data->rfd_epsilon;
 
   unsigned int numel = 17*group_size;
 
@@ -578,26 +580,41 @@ void Integrator_RFD( float *d_Divergence, //size 11N, but only the first 6N are 
   // RHS and Solution Vectors
   Scalar *d_rhs = bro_data->rfd_rhs;
   Scalar *d_sol = bro_data->rfd_sol;
+  Scalar *d_tmp = bro_data->rfd_tmp;  //scratch for one matrix-vector product
 
   // Zero out the rhs and solution vectors
-  float scale = 0.0;  
-  cublasSscal( blasHandle, numel, &scale, d_rhs, 1 );
-  cublasSscal( blasHandle, numel, &scale, d_sol, 1 );
+  cudaMemset( d_rhs, 0, numel*sizeof(float) );
+  cudaMemset( d_sol, 0, numel*sizeof(float) );
 	
   //// Generate random variables for RFD
   //Integrator_RFD_RandDisp_kernel<<<grid,threads>>>( d_psi, group_size, bro_data->seed_rfd );
 	
   //zhoge: use cuRand to generate Gaussian variables
   curandGenerator_t gen;
-  unsigned int N_random = 6*group_size;                           //6 because force (3) and torque (3)
-  curandCreateGenerator(&gen, CURAND_RNG_PSEUDO_PHILOX4_32_10);   //fastest      
-  curandSetPseudoRandomGeneratorSeed(gen, bro_data->seed_rfd);    //set the seed (different from the others)
-  curandGenerateNormal(gen, d_psi, N_random, 0.0f, 1.0f);         //mean 0, std 1
+  unsigned int N_random = 6*group_size;                           //6 because force (3) and torque (3); even
+  Brownian_CheckCurand( curandCreateGenerator(&gen, CURAND_RNG_PSEUDO_PHILOX4_32_10),   //fastest
+			"Integrator_RFD (create)" );
+  Brownian_CheckCurand( curandSetPseudoRandomGeneratorSeed(gen, bro_data->seed_rfd),    //set the seed (different from the others)
+			"Integrator_RFD (seed)" );
+  Brownian_CheckCurand( curandGenerateNormal(gen, d_psi, N_random, 0.0f, 1.0f),         //mean 0, std 1
+			"Integrator_RFD (generate)" );
   curandDestroyGenerator(gen);  
 
   // Copy force to right-hand side vector (substracted as it should be)  
-  scale = -1.0;
+  float scale = -1.0;
   cublasSaxpy( blasHandle, N_random, &scale, d_psi, 1, &d_rhs[11*group_size], 1 );  //d_rhs[11N:17N] -= d_psi[0:6N]
+
+  // The drift is T/epsilon * ( U+ - U- ), where A(x+) u+ = b and A(x-) u- = b are the saddle
+  // problems at the positions x+- = x +- epsilon/2 * psi and U is the velocity part of u.
+  // The difference is O(epsilon) of u, so two solves to the relative tolerance tol give it
+  // with a relative error tol/epsilon (with the old choice epsilon = tol, an error of order
+  // one), and the warm-started second solve could even return u- = u+ and a zero drift.
+  // Instead the difference d = u- - u+ is solved for,
+  //
+  //     A(x-) d = A(x+) u+ - A(x-) u+ ,
+  //
+  // from a zero initial guess, to the tolerance tol relative to its own right-hand side:
+  // the residual of the first solve cancels and the error of the drift is tol, not tol/epsilon.
 
   //
   // Solve in the positive direction along the random displacements
@@ -614,7 +631,7 @@ void Integrator_RFD( float *d_Divergence, //size 11N, but only the first 6N are 
 							
   // Solve the saddle point problem
   Solvers_Saddle( d_rhs, 
-		  d_sol,  //output (contains U+)
+		  d_sol,  //output (u+)
 		  d_posPrime,
 		  d_group_members,
 		  group_size,
@@ -626,8 +643,17 @@ void Integrator_RFD( float *d_Divergence, //size 11N, but only the first 6N are 
 		  res_data,
 		  work_data );
 		
-  //  Copy velocity to Divergence	
-  cudaMemcpy( d_Divergence, &d_sol[11*group_size], 6*group_size*sizeof(float), cudaMemcpyDeviceToDevice );
+  // d_rhs = A(x+) u+  (the right-hand side b is not needed any more)
+  Saddle_Multiply( d_rhs,  //output
+		   d_sol,  //input
+		   d_posPrime,
+		   d_group_members,
+		   group_size,
+		   box,
+		   ker_data,
+		   mob_data,
+		   res_data,
+		   work_data );
 
   //// Compute the near-field hydrodynamic stresslet (zhoge: No need to do it separately. Moved out.)
   //Lubrication_RSU_kernel<<< grid, threads >>>(
@@ -648,7 +674,7 @@ void Integrator_RFD( float *d_Divergence, //size 11N, but only the first 6N are 
   //						);
 
   //
-  // Solve in the negative direction along the random displacements
+  // Difference to the negative direction along the random displacements
   //
   // Do the displacements
   Integrator_ExplicitEuler_kernel<<<grid,threads>>>( d_pos,
@@ -659,10 +685,25 @@ void Integrator_RFD( float *d_Divergence, //size 11N, but only the first 6N are 
 						     group_size,
 						     box,
 						     -epsilon/2.0 ); //input: backward solve
-						       
-  // Solve the saddle point problem
-  Solvers_Saddle( d_rhs,   //input (same as before)
-		  d_sol,   //output (contains U-)
+
+  // d_rhs = A(x+) u+ - A(x-) u+
+  Saddle_Multiply( d_tmp,  //output
+		   d_sol,  //input
+		   d_posPrime,
+		   d_group_members,
+		   group_size,
+		   box,
+		   ker_data,
+		   mob_data,
+		   res_data,
+		   work_data );
+  scale = -1.0;
+  cublasSaxpy( blasHandle, numel, &scale, d_tmp, 1, d_rhs, 1 );
+
+  // Solve A(x-) d = d_rhs from a zero initial guess
+  cudaMemset( d_sol, 0, numel*sizeof(float) );
+  Solvers_Saddle( d_rhs,
+		  d_sol,   //output (d = u- - u+)
 		  d_posPrime,
 		  d_group_members,
 		  group_size,
@@ -692,14 +733,10 @@ void Integrator_RFD( float *d_Divergence, //size 11N, but only the first 6N are 
   //						res_data->rlub
   //						);
 	
-  // Take the difference and apply the appropriate scaling
-  float fac = (bro_data->T) / epsilon;  
-  Saddle_AddFloat_kernel<<<grid,threads>>>( d_Divergence,           //input (U+)
-					    &d_sol[11*group_size],  //input (U-)
-					    d_Divergence,           //output
-					    fac,
-					    -fac,
-					    group_size, 6 );
+  // Drift = T/epsilon * ( U+ - U- ) = -T/epsilon * d[11N:17N]
+  float fac = -(bro_data->T) / epsilon;  
+  cudaMemcpy( d_Divergence, &d_sol[11*group_size], 6*group_size*sizeof(float), cudaMemcpyDeviceToDevice );
+  cublasSscal( blasHandle, 6*group_size, &fac, d_Divergence, 1 );
 	
   //zhoge: No need to do it separately. Moved out.
   //Saddle_AddFloat_kernel<<<grid,threads>>>( &d_Divergence[6*group_size],
@@ -712,6 +749,7 @@ void Integrator_RFD( float *d_Divergence, //size 11N, but only the first 6N are 
   // Clean up
   d_sol = NULL;  
   d_rhs = NULL;
+  d_tmp = NULL;
   d_posPrime = NULL;
   d_psi = NULL;
 

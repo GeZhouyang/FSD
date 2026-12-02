@@ -309,8 +309,12 @@ __global__ void Brownian_FarField_RNG_Grid2of2_kernel(
 		
 		// Scaling factors for the current grid
 		Scalar B = ( idx == 0 ) ? 0.0 : sqrtf( tk.w );  //tk.w = H/(\eta*V*k^2) is the Hasimoto-Green factor
-		Scalar SU = ( idx == 0 ) ? 0.0 : sinf( k ) / k; //j0 (real)
-		Scalar SD = ( idx == 0 ) ? 0.0 : 3.0 * ( sinf(k) - k*cosf(k) ) / (ksq * k); //3i*j1/k (imaginary!)
+		// Shape factors in double: in float the difference sin k - k cos k loses its leading
+		// digits at small k (relative error up to about 1e-6/k^3 with the fast-math sine),
+		// which matters for large boxes (small k).
+		double kd = (double) k;
+		Scalar SU = ( idx == 0 ) ? 0.0 : (Scalar)( sin( kd ) / kd ); //j0 (real)
+		Scalar SD = ( idx == 0 ) ? 0.0 : (Scalar)( 3.0 * ( sin(kd) - kd*cos(kd) ) / (kd*kd*kd) ); //3i*j1/k (imaginary!)
 		
 		//// CONJUGATE!
 		//SD = -1. * SD;  //zhoge: Without this gives the correct result
@@ -869,14 +873,17 @@ void Brownian_FarField_SlipVelocity(float *d_Uslip_ff,
   //zhoge: use cuRand to generate Gaussian variables
   curandGenerator_t gen;
   float *d_gauss = work_data->bro_gauss;
-  unsigned int N_random = 11*group_size + 6*ker_data->NxNyNz;     //11N for real, 6NxNyNz for imaginary
+  unsigned int N_random = Brownian_EvenCount( 11*group_size + 6*ker_data->NxNyNz );  //11N for real, 6NxNyNz for imaginary (even count)
   //curandCreateGenerator(&gen, CURAND_RNG_PSEUDO_DEFAULT);       //the default generator (xorwow)
   //curandCreateGenerator(&gen, CURAND_RNG_PSEUDO_MT19937);       //too slow
   //curandCreateGenerator(&gen, CURAND_RNG_PSEUDO_MTGP32);        //fast
   //curandCreateGenerator(&gen, CURAND_RNG_PSEUDO_MRG32K3A);      //slower than MTGP32
-  curandCreateGenerator(&gen, CURAND_RNG_PSEUDO_PHILOX4_32_10);   //fastest      
-  curandSetPseudoRandomGeneratorSeed(gen, bro_data->seed_ff_rs);  //set the seed
-  curandGenerateNormal(gen, d_gauss, N_random, 0.0f, 1.0f);       //mean 0, std 1
+  Brownian_CheckCurand( curandCreateGenerator(&gen, CURAND_RNG_PSEUDO_PHILOX4_32_10),   //fastest
+			"Brownian_FarField_SlipVelocity (create)" );
+  Brownian_CheckCurand( curandSetPseudoRandomGeneratorSeed(gen, bro_data->seed_ff_rs),  //set the seed
+			"Brownian_FarField_SlipVelocity (seed)" );
+  Brownian_CheckCurand( curandGenerateNormal(gen, d_gauss, N_random, 0.0f, 1.0f),       //mean 0, std 1
+			"Brownian_FarField_SlipVelocity (generate)" );
   curandDestroyGenerator(gen);  
 
   ////the first 11N floats goes to d_psi (this takes care of the type difference)

@@ -11,6 +11,9 @@
 #include "DataStruct.h"
 
 #include <cufft.h>
+#include <curand.h>
+#include <stdexcept>
+#include <string>
 
 //! Define the step_one kernel
 #ifndef __HELPER_BROWNIAN_CUH__
@@ -22,6 +25,23 @@
 #else
 #define CUFFTCOMPLEX cufftComplex
 #endif
+
+/*! Number of normal variates to request from cuRAND. The pseudo-random generators make them
+    in pairs (Box-Muller), and curandGenerateNormal returns CURAND_STATUS_LENGTH_NOT_MULTIPLE,
+    generating nothing, for an odd count. The buffer must hold the returned (even) count.
+*/
+inline unsigned int Brownian_EvenCount( unsigned int n )
+{
+  return n + ( n & 1u );
+}
+
+//! Throw if a cuRAND call failed (the status is otherwise lost and the buffer keeps stale data)
+inline void Brownian_CheckCurand( curandStatus_t status, const char *where )
+{
+  if ( status != CURAND_STATUS_SUCCESS )
+    throw std::runtime_error( std::string("PSEv3: cuRAND error ") + std::to_string( int(status) )
+                              + " in " + where );
+}
 
 __global__ void Brownian_FarField_Dot1of2_kernel(Scalar4 *d_a, Scalar4 *d_b, Scalar *dot_sum, unsigned int group_size, unsigned int *d_group_members);
 

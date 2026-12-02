@@ -70,6 +70,12 @@ class PSEv3(hoomd.md.integrate._integration_method):
         
         # Cutoff distance for real space Ewald Sums
         self.rcut = math.sqrt( - math.log( error ) ) / xi;
+
+        # Radius of the neighbour list: the one list serves the real-space Ewald sum (rcut), the
+        # lubrication (rlub = 4 in Stokes.cc) and the pair force (range 2 + 10/kappa in
+        # Helper_Stokes.cu), so it must reach the largest of the three. Each kernel tests its own
+        # distance, so a longer list changes no result.
+        self.rlist = max(self.rcut, 4.0, 2.0 + 10.0/kappa if kappa > 0 else 0.0)
         
         # Initialize the reflected c++ class
         if not hoomd.context.exec_conf.isCUDAEnabled():
@@ -83,11 +89,11 @@ class PSEv3(hoomd.md.integrate._integration_method):
 
                 cl_stokes = _hoomd.CellListGPU(hoomd.context.current.system_definition);
                 hoomd.context.current.system.addCompute(cl_stokes, "stokes_cl")
-                self.nlist_ewald = _md.NeighborListGPUBinned(hoomd.context.current.system_definition, self.rcut, 0.4, cl_stokes);
+                self.nlist_ewald = _md.NeighborListGPUBinned(hoomd.context.current.system_definition, self.rlist, 0.4, cl_stokes);
 
             elif ( nlist_type.upper() == "TREE" ):
 
-                self.nlist_ewald = _md.NeighborListGPUTree(hoomd.context.current.system_definition, self.rcut, 0.4)
+                self.nlist_ewald = _md.NeighborListGPUTree(hoomd.context.current.system_definition, self.rlist, 0.4)
 
             elif ( nlist_type.upper() == "STENCIL" ):
 
@@ -95,7 +101,7 @@ class PSEv3(hoomd.md.integrate._integration_method):
                 hoomd.context.current.system.addCompute(cl_stokes, "stokes_cl")
                 cls_stokes = _hoomd.CellListStencil( hoomd.context.current.system_definition, cl_stokes )
                 hoomd.context.current.system.addCompute( cls_stokes, "stokes_cls")
-                self.nlist_ewald = _md.NeighborListGPUStencil(hoomd.context.current.system_definition, self.rcut, 0.4, cl_stokes, cls_stokes)
+                self.nlist_ewald = _md.NeighborListGPUStencil(hoomd.context.current.system_definition, self.rlist, 0.4, cl_stokes, cls_stokes)
 
             else:
                 hoomd.context.msg.error("Invalid neighborlist method specified. Valid options are: cell, tree, stencil. \n");

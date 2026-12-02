@@ -264,6 +264,7 @@ protected:
 
   Scalar  *m_work_rfd_rhs;
   Scalar  *m_work_rfd_sol;
+  Scalar  *m_work_rfd_tmp;
   
   Scalar4  *m_work_pos_rk1;
   Scalar3  *m_work_ori_rk1;

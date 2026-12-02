@@ -58,6 +58,7 @@ struct BrownianData
 
   Scalar  *rfd_rhs;       //!< (DEVICE) RFD right-hand side 
   Scalar  *rfd_sol;       //!< (DEVICE) RFD solution vector
+  Scalar  *rfd_tmp;       //!< (DEVICE) RFD scratch for one matrix-vector product (17N)
 
 };
 
