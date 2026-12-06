@@ -7,13 +7,9 @@
 #include "DataStruct.h"
 
 #include <stdio.h>
-#include <math.h>      // fmaxf/fabsf
-#include <stdexcept>   // std::runtime_error
+#include <math.h>
+#include <stdexcept>
 
-// Sqrt_multiply: a negative eigenvalue of the Lanczos tridiagonal matrix down to
-// -PSEV3_SQRT_NEG_TOL times the largest one (at least -1e-6) is set to zero; below that the run stops. The
-// near-field resistance is only semi-definite (a particle without a neighbour inside the
-// lubrication cut-off gives exact zeros), so round-off can produce small negative values.
 #define PSEV3_SQRT_NEG_TOL 1.0e-4f
 
 // LAPACK and CBLAS
@@ -526,8 +522,6 @@ void Sqrt_multiply( float *d_V,       //input
 			     Q,                 //output: orthonormal eigenvectors of Tm
 			     m );               //leading dimension of Q
 
-  // Smallest eigenvalue (ascending order): zero the small negative ones, stop on a large one
-  // (absolute floor 1e-6 for a matrix that is zero up to round-off: no neighbours at all)
   const float neg_floor = -fmaxf( PSEV3_SQRT_NEG_TOL * fabsf( h_alpha1[m-1] ), 1.0e-6f );
   const bool  bad_eig   = ( INFO == 0 ) && ( h_alpha1[0] < neg_floor );
   if ( INFO == 0 && !bad_eig ){

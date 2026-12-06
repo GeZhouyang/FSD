@@ -8,9 +8,7 @@ set(_${COMPONENT_NAME}_sources
     Stokes_ResistanceTable.cc
     Stokes_SparseMath.cc
     ShearFunction.cc
-    ShearFunctionWrap.cc
     SpecificShearFunction.cc
-    VariantShearFunction.cc
     rcm.cpp
     )
 
@@ -33,15 +31,15 @@ set(_${COMPONENT_NAME}_cu_sources
     Solvers.cu
     )
 
-if (ENABLE_CUDA)
-CUDA_COMPILE(_CUDA_GENERATED_FILES ${_${COMPONENT_NAME}_cu_sources} OPTIONS ${CUDA_ADDITIONAL_OPTIONS} SHARED)
-endif (ENABLE_CUDA)
+set(PYBIND11_FINDPYTHON ON)
+find_package(pybind11 REQUIRED)
 
-pybind11_add_module (_${COMPONENT_NAME} SHARED ${_${COMPONENT_NAME}_sources} ${_CUDA_GENERATED_FILES} NO_EXTRAS)
+hoomd_add_module (_${COMPONENT_NAME} SHARED ${_${COMPONENT_NAME}_sources} ${_${COMPONENT_NAME}_cu_sources} NO_EXTRAS)
+
 if (APPLE)
 set_target_properties(_${COMPONENT_NAME} PROPERTIES INSTALL_RPATH "@loader_path/..;@loader_path")
 else()
-set_target_properties(_${COMPONENT_NAME} PROPERTIES INSTALL_RPATH "\$ORIGIN/..;\$ORIGIN")
+set_target_properties(_${COMPONENT_NAME} PROPERTIES INSTALL_RPATH "\$ORIGIN/..;\$ORIGIN;\$ORIGIN/../md")
 endif()
 
 # Find additional libraries to be linked for the plugin
@@ -67,8 +65,16 @@ endif( CUBLAS_LIBRARY-NOTFOUND )
 message(STATUS  "found CUBLAS library: ${CUBLAS_LIBRARY}")
 set( CUBLAS_LIBRARY ${CUBLAS_LIBRARY} )
 
+# Find cuRAND
+find_library(CURAND_LIBRARY curand PATHS /usr/local/cuda/lib64)
+if(NOT CURAND_LIBRARY)
+    message(FATAL_ERROR "cuRAND library not found")
+endif()
+message(STATUS "Found cuRAND library: ${CURAND_LIBRARY}")
+
 # link the library to its dependencies
-target_link_libraries(_${COMPONENT_NAME} PRIVATE ${HOOMD_LIBRARIES} ${LAPACK_LIBRARIES} ${CUBLAS_LIBRARY})
+target_link_libraries(_${COMPONENT_NAME} PUBLIC HOOMD::_hoomd HOOMD::_md
+                      PRIVATE ${LAPACK_LIBRARIES} ${CUBLAS_LIBRARY} ${CURAND_LIBRARY} quadmath)
 
 # if we are compiling with MPI support built in, set appropriate
 # compiler/linker flags
@@ -80,8 +86,6 @@ if (ENABLE_MPI)
        set_target_properties(_${COMPONENT_NAME} PROPERTIES LINK_FLAGS "${MPI_CXX_LINK_FLAGS}")
    endif(MPI_LINK_FLAGS)
 endif(ENABLE_MPI)
-
-fix_cudart_rpath(_${COMPONENT_NAME})
 
 # install the library
 install(TARGETS _${COMPONENT_NAME}
@@ -105,7 +109,6 @@ set(files
     __init__.py
     integrate.py
     shear_function.py
-    variant.py
     )
 
 install(FILES ${files}
@@ -117,7 +120,3 @@ foreach(file ${files})
 endforeach()
 
 add_custom_target(copy_${COMPONENT_NAME} ALL DEPENDS ${files})
-
-if (BUILD_TESTING)
-    add_subdirectory(test-py)
-endif()

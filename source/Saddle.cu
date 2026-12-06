@@ -20,7 +20,6 @@
 
 #include <stdio.h>
 
-#include "hoomd/Saru.h"
 #include "hoomd/TextureTools.h"
 
 #include <cuda_runtime.h>
@@ -54,11 +53,6 @@
 	i.e. it describes the relationship Ax=b (rather than constructing the matrix A).
 */
 
-
-//! Texture for reading table values
-scalar4_tex_t tables1_tex;
-//! Texture for reading particle positions
-scalar4_tex_t pos_tex;
 
 /*! 
 	Matrix-vector operation associated with the saddle point matrix solve
@@ -200,20 +194,12 @@ void Saddle_Preconditioner(
 					res_data->Scratch1,        // intermediate storage
 					res_data->prcm,
 					group_size,
-					res_data->nnz,
-					res_data->L_RowPtr,
-					res_data->L_ColInd,
-					res_data->L_Val,
 					res_data->spHandle,
-        				res_data->spStatus,
-					res_data->descr_L,
-					res_data->info_L,
-					res_data->info_Lt,
+					res_data->mat_L,
+					res_data->spsvDescr_L,
+					res_data->spsvDescr_Lt,
 					res_data->trans_L,
 					res_data->trans_Lt,
-					res_data->policy_L,
-					res_data->policy_Lt,
-					pBuffer,
 					ker_data->particle_grid,
 					ker_data->particle_threads
 					);
@@ -228,20 +214,12 @@ void Saddle_Preconditioner(
 					res_data->Scratch1,  // intermediate storage
 					res_data->prcm,
 					group_size,
-					res_data->nnz,
-					res_data->L_RowPtr,
-					res_data->L_ColInd,
-					res_data->L_Val,
 					res_data->spHandle,
-        				res_data->spStatus,
-					res_data->descr_L,
-					res_data->info_L,
-					res_data->info_Lt,
+					res_data->mat_L,
+					res_data->spsvDescr_L,
+					res_data->spsvDescr_Lt,
 					res_data->trans_L,
 					res_data->trans_Lt,
-					res_data->policy_L,
-					res_data->policy_Lt,
-					pBuffer,
 					ker_data->particle_grid,
 					ker_data->particle_threads
 					);

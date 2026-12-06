@@ -75,7 +75,7 @@ __global__ void Precondition_GetPrunedNneigh_kernel(
 							const unsigned int *d_group_members,
 							const unsigned int *d_nneigh, 
 							const unsigned int *d_nlist, 
-							const unsigned int *d_headlist,
+							const size_t *d_headlist,
 							const Scalar rp
 							){
 
@@ -158,7 +158,7 @@ __global__ void Precondition_GetPrunedNlist_kernel(
 							const unsigned int *d_group_members,
 							const unsigned int *d_nneigh, 
 							const unsigned int *d_nlist, 
-							const unsigned int *d_headlist,
+							const size_t *d_headlist,
 							const Scalar rp
 							){
 
@@ -375,7 +375,7 @@ __global__ void Precondition_HasNeigh_kernel(
 						const unsigned int *d_group_members,
 						const unsigned int *d_nneigh, 
 						const unsigned int *d_nlist, 
-						const unsigned int *d_headlist,
+						const size_t *d_headlist,
 						const Scalar rlub
 						){
 
@@ -1099,15 +1099,8 @@ void Precondition_Reorder(
 	spHandle	(input)		opaque handle for cuSPARSE operations
 	spStatus	(input)		status output for cuSPARSE operations
 	descr_R		(input)		cuSPARSE matrix description of RFU
-	descr_L		(input)		cuSPARSE matrix description for lower Cholesky factor
 	info_R		(input)		cuSPARSE info for RFU
-	info_L		(input)		cuSPARSE info for lower Cholesky factor
-	info_Lt		(input)		cuSPARSE info for upper Cholesky factor
-	trans_L		(input)		cuSPARSE transpose operation for lower Cholesky factor
-	trans_Lt	(input)		cuSPARSE transpose operation for upper Cholesky factor
 	policy_R	(input)		cuSPARSE solver policy for R
-	policy_L	(input)		cuSPARSE solver policy for lower Cholesky factor
-	policy_Lt	(input)		cuSPARSE solver policy for upper Cholesky factor
 	pBufferSize	(output)	Buffer size for cuSPARSE operations
 	grid		(input)		grid for CUDA kernel launch
 	threads		(input)		threads for CUDA kernel launch
@@ -1122,15 +1115,8 @@ void Precondition_IChol(
 			cusparseHandle_t spHandle,
         		cusparseStatus_t spStatus,
 			cusparseMatDescr_t    descr_R, 
-			cusparseMatDescr_t    descr_L, 
 			csric02Info_t         info_R,
-			csrsv2Info_t          info_L,
-			csrsv2Info_t          info_Lt,
-			cusparseOperation_t   trans_L,
-			cusparseOperation_t   trans_Lt,
 			cusparseSolvePolicy_t policy_R, 
-			cusparseSolvePolicy_t policy_L,
-			cusparseSolvePolicy_t policy_Lt,
 			int& pBufferSize,
 			dim3 grid,
 			dim3 threads,
@@ -1150,8 +1136,6 @@ void Precondition_IChol(
 		
         // 2. Get buffer memory requirements and allocate buffer
         int pBufferSize_R = 0;  // Buffer size required for calculations on R
-        int pBufferSize_L = 0;  // Buffer size required for calculations on L
-        int pBufferSize_Lt = 0; // Buffer size required for calculations on L^T
 
         cusparseScsric02_bufferSize(
         					spHandle,
@@ -1165,33 +1149,7 @@ void Precondition_IChol(
         					&pBufferSize_R
         					);
  
-	cusparseScsrsv2_bufferSize(
-						spHandle,
-						trans_L,
-						6*group_size,
-						nnz,
-						descr_L,
-						d_L_Val,
-						d_L_RowPtr,
-						d_L_ColInd,
-						info_L,
-						&pBufferSize_L
-						);
-	
-	cusparseScsrsv2_bufferSize(
-						spHandle,
-						trans_Lt,
-						6*group_size,
-						nnz,
-						descr_L,
-						d_L_Val,
-						d_L_RowPtr,
-						d_L_ColInd,
-						info_Lt,
-						&pBufferSize_Lt
-						);
-	
-        pBufferSize = max( pBufferSize_R, max(pBufferSize_L, pBufferSize_Lt) );
+        pBufferSize = pBufferSize_R;
 	//std::cout << "pBufferSize = " << pBufferSize << std::endl; //zhoge: GPUdebug
 	void *pBuffer;
 	cudaMalloc((void**)&pBuffer, pBufferSize );
@@ -1211,34 +1169,6 @@ void Precondition_IChol(
 						d_L_ColInd,
 						info_R,
                 				policy_R,
-						pBuffer
-						);
-
-	cusparseScsrsv2_analysis(
-						spHandle,
-						trans_L,
-						6*group_size,
-						nnz,
-						descr_L,
-                				d_L_Val,
-						d_L_RowPtr,
-						d_L_ColInd,
-                				info_L,
-						policy_L,
-						pBuffer
-						);
-
-        cusparseScsrsv2_analysis(
-						spHandle,
-						trans_Lt,
-						6*group_size,
-						nnz,
-						descr_L,
-                				d_L_Val,
-						d_L_RowPtr,
-						d_L_ColInd,
-                				info_Lt,
-						policy_Lt,
 						pBuffer
 						);
 
@@ -1470,15 +1400,8 @@ void Precondition_Wrap(
 			     res_data->spHandle,
 			     res_data->spStatus,
 			     res_data->descr_R, 
-			     res_data->descr_L, 
 			     res_data->info_R,
-			     res_data->info_L,
-			     res_data->info_Lt,
-			     res_data->trans_L,
-			     res_data->trans_Lt,
 			     res_data->policy_R, 
-			     res_data->policy_L,
-			     res_data->policy_Lt,
 			     res_data->pBufferSize,    //output
 			     ker_data->particle_grid,
 			     ker_data->particle_threads,
@@ -1489,6 +1412,48 @@ void Precondition_Wrap(
 	}
 	//if (idebug > 1)
 	//  std::cout << "IChol iterations " << idebug << std::endl; //zhoge: GPUdebug
+
+	// Triangular solves with the IChol factor  //cuda-12.9 (SpSV replaces csrsv2)
+	int numel = 6*group_size;
+	float spAlpha = 1.0;
+
+	cusparseCreateCsr( &(res_data->mat_L),
+			   numel,
+			   numel,
+			   res_data->nnz,
+			   res_data->L_RowPtr,
+			   res_data->L_ColInd,
+			   res_data->L_Val,
+			   CUSPARSE_INDEX_32I,
+			   CUSPARSE_INDEX_32I,
+			   CUSPARSE_INDEX_BASE_ZERO,
+			   CUDA_R_32F );
+
+	cusparseFillMode_t fillmode = CUSPARSE_FILL_MODE_LOWER;
+	cusparseDiagType_t diagtype = CUSPARSE_DIAG_TYPE_NON_UNIT;
+	cusparseSpMatSetAttribute( res_data->mat_L, CUSPARSE_SPMAT_FILL_MODE, &fillmode, sizeof(fillmode) );
+	cusparseSpMatSetAttribute( res_data->mat_L, CUSPARSE_SPMAT_DIAG_TYPE, &diagtype, sizeof(diagtype) );
+
+	cusparseDnVecDescr_t vec_x, vec_y;
+	cusparseCreateDnVec( &vec_x, numel, res_data->Scratch1, CUDA_R_32F );
+	cusparseCreateDnVec( &vec_y, numel, res_data->Scratch2, CUDA_R_32F );
+
+	size_t bufferSize_L  = 0;
+	size_t bufferSize_Lt = 0;
+	cusparseSpSV_bufferSize( res_data->spHandle, res_data->trans_L,  &spAlpha, res_data->mat_L, vec_x, vec_y,
+				 CUDA_R_32F, CUSPARSE_SPSV_ALG_DEFAULT, res_data->spsvDescr_L,  &bufferSize_L );
+	cusparseSpSV_bufferSize( res_data->spHandle, res_data->trans_Lt, &spAlpha, res_data->mat_L, vec_x, vec_y,
+				 CUDA_R_32F, CUSPARSE_SPSV_ALG_DEFAULT, res_data->spsvDescr_Lt, &bufferSize_Lt );
+	cudaMalloc( &(res_data->spsvBuffer_L),  bufferSize_L );
+	cudaMalloc( &(res_data->spsvBuffer_Lt), bufferSize_Lt );
+
+	cusparseSpSV_analysis( res_data->spHandle, res_data->trans_L,  &spAlpha, res_data->mat_L, vec_x, vec_y,
+			       CUDA_R_32F, CUSPARSE_SPSV_ALG_DEFAULT, res_data->spsvDescr_L,  res_data->spsvBuffer_L );
+	cusparseSpSV_analysis( res_data->spHandle, res_data->trans_Lt, &spAlpha, res_data->mat_L, vec_x, vec_y,
+			       CUDA_R_32F, CUSPARSE_SPSV_ALG_DEFAULT, res_data->spsvDescr_Lt, res_data->spsvBuffer_Lt );
+
+	cusparseDestroyDnVec( vec_x );
+	cusparseDestroyDnVec( vec_y );
 
 	// Cleanup
 	d_backup = NULL;
@@ -1674,97 +1639,6 @@ void Precondition_Brownian_RFUmultiply(
 }
 
 /*
-	Undoes the square root of the pre-conditioner so that the resulting random 
-	variable has the correct variance
-
-		x = ( I - Inn ) * P^(T) * D * G
-
-		G   = lower Cholesky factor
-		D   = modified diagonal matrix
-		P   = RCM re-ordering matrix
-		Inn = modified identity tensor
-
-	zhoge: Again, D and P^T are flipped relative to the FSD paper, but it is self-consistent in the code.
-
-	!!! Works in-place
-
-	d_x		(input/output) 	vector to be rescaled and reordered
-	group_size	(input)		number of particles
-	ker_data	(input)  	structure containing information for CUDA kernel launches
-	res_data	(input)  	structure containing information for resistance calculations
-
-*/
-void Precondition_Brownian_Undo(	
-				float *d_x,       // input/output
-				int group_size,
-				KernelData *ker_data,
-				ResistanceData *res_data
-				){
-
-	// Kernel information
-	dim3 grid = ker_data->particle_grid;
-	dim3 threads = ker_data->particle_threads;
-
-	// Pointer to scratch array
-	float *d_z = (res_data->Scratch1);
-
-	// Number of elements in vectors
-	int numel = 6*group_size;
-	
-	// Incomplete Cholesky multiplication
-        float spAlpha = 1.0;
-        float spBeta = 0.0;
-        cusparseScsrmv(
-                        res_data->spHandle,
-                        res_data->trans_L,
-                        numel,
-                        numel,
-                        res_data->nnz,
-                        &spAlpha,
-                        res_data->descr_L,
-                        res_data->L_Val,
-                        res_data->L_RowPtr,
-                        res_data->L_ColInd,
-                        d_x, // Input
-                        &spBeta,
-                        d_z  // Output
-                        );
-
-	// Diagonal preconditioner (zhoge: Multiply the square root given -1, confusing notation but correct)
-	Precondition_DiagMult_kernel<<< grid, threads >>>(
-								d_x,  // output
-								d_z,  // input
-								group_size, 
-								res_data->Diag,
-								-1 
-								);
-	
-	// Permute the output vector (zhoge: Actually undo the RCM permutation given -1)
-	Precondition_ApplyRCM_Vector_kernel<<< grid, threads >>>( 
-								 	d_z, // output
-								        d_x, // input
-									res_data->prcm,
-									group_size,
-									-1
-									);
-
-	// Project out the components for particles with no neighbors
-	Precondition_ImInn_kernel<<< grid, threads >>>(
-							d_x, // output
-							d_z, // input
-							res_data->HasNeigh,
-							group_size
-							);
-
-	// Clean pointers
-	d_z = NULL;
-
-}
-
-
-
-
-/*
 	Apply the preconditioner for the near-field lubrication in the saddle point solve
 
 	Wrapper to perform the solves required of inverting the incomplete
@@ -1779,20 +1653,12 @@ void Precondition_Brownian_Undo(
 	d_Scratch	(input)  scratch space for calculations
 	d_prcm		(input)  RCM re-ordering vector
 	group_size	(input)  Number of particles
-	nnz		(input)  Number of nonzero elements 
-	d_L_RowPtr	(input)  CSR row pointer to RFU / lower Cholesky factor
-	d_L_ColInd	(input)  CSR col indices to RFU / lower Cholesky factor
-	d_L_Val		(input)  CSR values for RFU / lower Cholesky factor
 	spHandle	(input)	 opaque handle for cuSPARSE operations
-	spStatus	(input)	 status output for cuSPARSE operations
-	descr_L		(input)  cuSPARSE matrix description for lower Cholesky factor
-	info_L		(input)  cuSPARSE info for lower Cholesky factor
-	info_Lt		(input)  cuSPARSE info for upper Cholesky factor
+	mat_L		(input)  cuSPARSE descriptor of the lower Cholesky factor
+	spsvDescr_L	(input)  cuSPARSE SpSV descriptor for the lower Cholesky factor
+	spsvDescr_Lt	(input)  cuSPARSE SpSV descriptor for the upper Cholesky factor
 	trans_L		(input)  cuSPARSE transpose operation for lower Cholesky factor
 	trans_Lt	(input)  cuSPARSE transpose operation for upper Cholesky factor
-	policy_L	(input)  cuSPARSE solver policy for lower Cholesky factor
-	policy_Lt	(input)  cuSPARSE solver policy for upper Cholesky factor
-	pBufferSize	(input)  Buffer size for cuSPARSE operations
 	grid		(input)  grid for CUDA kernel launch
 	threads		(input)  threads for CUDA kernel launch
 
@@ -1805,20 +1671,12 @@ void Precondition_Saddle_RFUmultiply(
 					float *d_Scratch, // intermediate storage
 					const int *d_prcm,
 					int group_size,
-					unsigned int nnz,
-					const int   *d_L_RowPtr,
-					const int   *d_L_ColInd,
-					const float *d_L_Val,
 					cusparseHandle_t spHandle,
-        				cusparseStatus_t spStatus,
-					cusparseMatDescr_t descr_L,
-					csrsv2Info_t info_L,
-					csrsv2Info_t info_Lt,
+					cusparseSpMatDescr_t mat_L,
+					cusparseSpSVDescr_t spsvDescr_L,
+					cusparseSpSVDescr_t spsvDescr_Lt,
 					const cusparseOperation_t trans_L,
 					const cusparseOperation_t trans_Lt,
-					const cusparseSolvePolicy_t policy_L,
-					const cusparseSolvePolicy_t policy_Lt,
-					void *pBuffer,
 					dim3 grid,
 					dim3 threads
 					){
@@ -1841,41 +1699,38 @@ void Precondition_Saddle_RFUmultiply(
 	//
 	// Incomplete Cholesky solve
 	
-	// first: solve L*y = x
-	cusparseScsrsv2_solve(
-				spHandle, 
-				trans_L, 
-				numel,
-				nnz, 
-				&spAlpha, 
-				descr_L,
-	   			d_L_Val, 
-				d_L_RowPtr, 
-				d_L_ColInd, 
-				info_L,
-	   			d_Scratch,  // input 
-				d_y,        // output
-				policy_L, 
-				pBuffer
+	// first: solve L*y = x  //cuda-12.9 (SpSV replaces csrsv2)
+	cusparseDnVecDescr_t vec_Scratch, vec_y;
+	cusparseCreateDnVec( &vec_Scratch, numel, d_Scratch, CUDA_R_32F );
+	cusparseCreateDnVec( &vec_y,       numel, d_y,       CUDA_R_32F );
+
+	cusparseSpSV_solve(
+				spHandle,
+				trans_L,
+				&spAlpha,
+				mat_L,
+				vec_Scratch,  // input
+				vec_y,        // output
+				CUDA_R_32F,
+				CUSPARSE_SPSV_ALG_DEFAULT,
+				spsvDescr_L
 				);
-	
+
 	// second: solve L'*z = y
-	cusparseScsrsv2_solve(
-				spHandle, 
-				trans_Lt, 
-				numel, 
-				nnz, 
-				&spAlpha, 
-				descr_L,
-	   			d_L_Val, 
-				d_L_RowPtr, 
-				d_L_ColInd, 
-				info_Lt,
-	   			d_y,       // input
-				d_Scratch, // output
-				policy_Lt, 
-				pBuffer
+	cusparseSpSV_solve(
+				spHandle,
+				trans_Lt,
+				&spAlpha,
+				mat_L,
+				vec_y,        // input
+				vec_Scratch,  // output
+				CUDA_R_32F,
+				CUSPARSE_SPSV_ALG_DEFAULT,
+				spsvDescr_Lt
 				);
+
+	cusparseDestroyDnVec( vec_Scratch );
+	cusparseDestroyDnVec( vec_y );
 
 	// Permute the output vector
 	Precondition_ApplyRCM_Vector_kernel<<<grid,threads>>>( 

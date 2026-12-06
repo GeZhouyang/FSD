@@ -26,16 +26,11 @@
 #define CUFFTCOMPLEX cufftComplex
 #endif
 
-/*! Number of normal variates to request from cuRAND. The pseudo-random generators make them
-    in pairs (Box-Muller), and curandGenerateNormal returns CURAND_STATUS_LENGTH_NOT_MULTIPLE,
-    generating nothing, for an odd count. The buffer must hold the returned (even) count.
-*/
 inline unsigned int Brownian_EvenCount( unsigned int n )
 {
   return n + ( n & 1u );
 }
 
-//! Throw if a cuRAND call failed (the status is otherwise lost and the buffer keeps stale data)
 inline void Brownian_CheckCurand( curandStatus_t status, const char *where )
 {
   if ( status != CURAND_STATUS_SUCCESS )

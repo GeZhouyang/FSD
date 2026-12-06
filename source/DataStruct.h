@@ -8,6 +8,7 @@
 
 
 #include "hoomd/HOOMDMath.h"
+using namespace hoomd;  //hoomd-v5
 
 #include <cufft.h>
 #include <cusparse.h>
@@ -76,7 +77,7 @@ struct MobilityData
 
 	unsigned int *nneigh;		//!< Ewald sum real space number of neighbors
 	unsigned int *nlist;		//!< Ewald sum real space neighbor list
-	unsigned int *headlist;		//!< Ewald sum real space headlist
+	size_t *headlist;		//!< Ewald sum real space headlist
 
 	Scalar eta;		//!< Ewald sum wave space spectral Ewald decay parameter
 	int P;			//!< Ewald sum wave space spectral Ewald support size
@@ -109,7 +110,7 @@ struct ResistanceData
 
 	unsigned int *nneigh;		//!< Lubrication interaction number of neighbors
 	unsigned int *nlist;		//!< Lubrication interaction neighbor list
-	unsigned int *headlist;		//!< Lubrication interaction headlist
+	size_t *headlist;		//!< Lubrication interaction headlist
 	
 	unsigned int *nneigh_pruned;	//!< Number of neighbors for pruned neighborlist
 	unsigned int *headlist_pruned;	//!< Headlist for pruned neighborlist
@@ -134,15 +135,15 @@ struct ResistanceData
         cusparseHandle_t spHandle;		//!< Opaque handle to cuSPARSE
         cusparseStatus_t spStatus;		//!< Status output for cuSPARSE operations
         cusparseMatDescr_t    descr_R;		//!< Matrix description for the resistance tensor (preconditioner)
-        cusparseMatDescr_t    descr_L;		//!< Matrix description for the IChol of resistance tensor
         cusparseOperation_t   trans_L;		//!< Specify to not transpose IChol
         cusparseOperation_t   trans_Lt;		//!< Specify to transpose IChol
         csric02Info_t         info_R;		//!< Info on the resistance tensor
-        csrsv2Info_t          info_L;		//!< Info on the IChol matrix
-        csrsv2Info_t          info_Lt;		//!< Info on the transpose fo the IChol matrix
+        cusparseSpSVDescr_t   spsvDescr_L;		//!< SpSV descriptor for L  //cuda-12.9 (SpSV replaces csrsv2)
+        cusparseSpSVDescr_t   spsvDescr_Lt;	//!< SpSV descriptor for L^T
+        cusparseSpMatDescr_t  mat_L;		//!< IChol factor L for SpSV (set in Precondition_Wrap)
+        void *spsvBuffer_L;			//!< SpSV buffer for L
+        void *spsvBuffer_Lt;			//!< SpSV buffer for L^T
         cusparseSolvePolicy_t policy_R;		//!< Solver policy for R
-        cusparseSolvePolicy_t policy_L;		//!< Solver policy for L
-        cusparseSolvePolicy_t policy_Lt;	//!< Solver policy for L^T
         
 	int pBufferSize;			//!< Buffer size for cuSPARSE oeprations
 

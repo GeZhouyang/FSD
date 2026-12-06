@@ -70,7 +70,6 @@ ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <stdio.h>
 
-#include "hoomd/Saru.h"
 #include "hoomd/TextureTools.h"
 
 #include <cuda_runtime.h>
@@ -86,9 +85,6 @@ ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 /*! \file Stokes.cu
     \brief Defines GPU kernel code for integration considering hydrodynamic interactions on the GPU. Used by Stokes.cc.
 */
-
-// Texture for reading table values
-scalar4_tex_t tables1_tex;
 
 /*! 
 	Step one of two-step integrator (step 2 is null) for the overdamped particle dynamics.
@@ -166,11 +162,6 @@ cudaError_t Stokes_StepOne(     unsigned int timestep,
 				 NxNyNz};
 	KernelData *ker_data = &ker_struct;
 
-	// Bind the real-space Ewald sum table to textured memory	
-	// One dimension, Read mode: ElementType(Get what we write)
-	tables1_tex.normalized = false; // Not normalized
-	tables1_tex.filterMode = cudaFilterModeLinear; // Filter mode: floor of the index
-	cudaBindTexture(0, tables1_tex, mob_data->ewald_table, sizeof(Scalar4) * ((mob_data->ewald_n)+1)); 
 
 	// *******************************************************
         // Get sheared grid vectors
@@ -244,6 +235,11 @@ cudaError_t Stokes_StepOne(     unsigned int timestep,
 				   res_data,	 
 				   work_data);
 
+	// Free the IChol factor descriptor and the SpSV buffers made in Precondition_Wrap  //cuda-12.9
+	cusparseDestroySpMat( res_data->mat_L );
+	cudaFree( res_data->spsvBuffer_L );
+	cudaFree( res_data->spsvBuffer_Lt );
+
 	// Make the displacement
 	Integrator_ExplicitEuler_Shear_kernel<<<grid,threads>>>(d_pos,     //input
 								d_ori,     //input	
@@ -263,9 +259,6 @@ cudaError_t Stokes_StepOne(     unsigned int timestep,
 								);
 		
 	
-	// Clean up
-	cudaUnbindTexture(tables1_tex);
-
 	// Error checking
 	gpuErrchk(cudaPeekAtLastError());
 	

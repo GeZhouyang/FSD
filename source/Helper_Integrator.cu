@@ -4,7 +4,6 @@
 
 #include "Helper_Integrator.cuh"
 
-#include "hoomd/Saru.h"
 #include "hoomd/TextureTools.h"
 using namespace hoomd;
 
@@ -27,52 +26,6 @@ using namespace hoomd;
 	Helper functions for saddle point integration
 */
 	
-/*!
-  	Generate random numbers on particles.
-	
-	d_psi		(output) random vector
-        n		(input)  number of particles
-	timestep	(input)  length of time step
-	seed		(input)  seed for random number generation
-
-*/
-__global__ void Integrator_RFD_RandDisp_kernel(
-								float *d_psi,
-								unsigned int N,
-								const unsigned int seed
-								){
-
-	int idx = blockDim.x * blockIdx.x + threadIdx.x;
-
-	// Check if thread is in bounds
-	if (idx < N) {
-
-		// Initialize random seed
-                detail::Saru s(idx, seed);
-
-		// Square root of 3
-		float sqrt3 = 1.732050807568877;
-		
-		// Call the random number generator
-		float x1 = s.f( -sqrt3, sqrt3 );
-		float y1 = s.f( -sqrt3, sqrt3 );
-		float z1 = s.f( -sqrt3, sqrt3 );
-		float x2 = s.f( -sqrt3, sqrt3 );
-		float y2 = s.f( -sqrt3, sqrt3 );
-		float z2 = s.f( -sqrt3, sqrt3 );
-
-		// Write to output
-		d_psi[ 6*idx + 0 ] = x1;
-		d_psi[ 6*idx + 1 ] = y1;
-		d_psi[ 6*idx + 2 ] = z1;
-		d_psi[ 6*idx + 3 ] = x2;
-		d_psi[ 6*idx + 4 ] = y2;
-		d_psi[ 6*idx + 5 ] = z2; 
-
-	}
-
-}
-
 /*! 
 	The output velocity
 

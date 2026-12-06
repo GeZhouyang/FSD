@@ -13,7 +13,6 @@
 #include "Precondition.cuh"
 #include "Solvers.cuh"
 
-#include "hoomd/Saru.h"
 
 #include <stdio.h>
 
@@ -670,6 +669,7 @@ void Debug_Lattice_ShearViscosity(
 								res_data->headlist, 
 								d_pos,
 			      					box,
+								res_data->rlub,
 								res_data->table_dist,
 								res_data->table_vals,
 								res_data->table_min,

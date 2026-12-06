@@ -103,7 +103,7 @@ __global__ void Mobility_RealSpace_kernel(
 			      		BoxDim box,
 			      		const unsigned int *d_n_neigh,
                               		const unsigned int *d_nlist,
-                              		const unsigned int *d_headlist 
+                              		const size_t *d_headlist 
 					);
 
 void Mobility_RealSpaceFTS(	
@@ -125,7 +125,7 @@ void Mobility_RealSpaceFTS(
 				Scalar2 self,
 				const unsigned int *d_n_neigh,
                         	const unsigned int *d_nlist,
-                        	const unsigned int *d_headlist,
+                        	const size_t *d_headlist,
 				dim3 grid,
 				dim3 threads );
 
