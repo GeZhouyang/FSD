@@ -7,6 +7,7 @@
 */
 #include "hoomd/ParticleData.cuh"
 #include "hoomd/HOOMDMath.h"
+using namespace hoomd;  //hoomd-v5
 
 #include <cufft.h>
 
@@ -21,11 +22,6 @@
 #define CUFFTCOMPLEX cufftComplex
 #endif
 
-__global__ void Integrator_RFD_RandDisp_kernel(
-						float *d_psi,
-						unsigned int N,
-						const unsigned int seed
-						);
 __global__ void Integrator_ZeroVelocity_kernel( 
 						float *d_b,
 						unsigned int N

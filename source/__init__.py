@@ -6,4 +6,3 @@
 # (here: plugin_template)
 from hoomd.PSEv3 import integrate
 from hoomd.PSEv3 import shear_function
-from hoomd.PSEv3 import variant

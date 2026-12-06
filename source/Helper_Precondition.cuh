@@ -7,6 +7,7 @@
 */
 #include "hoomd/ParticleData.cuh"
 #include "hoomd/HOOMDMath.h"
+using namespace hoomd;  //hoomd-v5
 
 #include <cufft.h>
 

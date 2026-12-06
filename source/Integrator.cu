@@ -18,8 +18,8 @@
 #include "Helper_Mobility.cuh"
 #include "Helper_Precondition.cuh"
 #include "Helper_Saddle.cuh"
-#include "Helper_Brownian.cuh"   // Brownian_CheckCurand
-#include "Saddle.cuh"            // Saddle_Multiply (RFD)
+#include "Helper_Brownian.cuh"
+#include "Saddle.cuh"
 
 #include <curand.h>
 #include <cuda_runtime.h>
@@ -580,7 +580,7 @@ void Integrator_RFD( float *d_Divergence, //size 11N, but only the first 6N are 
   // RHS and Solution Vectors
   Scalar *d_rhs = bro_data->rfd_rhs;
   Scalar *d_sol = bro_data->rfd_sol;
-  Scalar *d_tmp = bro_data->rfd_tmp;  //scratch for one matrix-vector product
+  Scalar *d_tmp = bro_data->rfd_tmp;
 
   // Zero out the rhs and solution vectors
   cudaMemset( d_rhs, 0, numel*sizeof(float) );
@@ -591,7 +591,7 @@ void Integrator_RFD( float *d_Divergence, //size 11N, but only the first 6N are 
 	
   //zhoge: use cuRand to generate Gaussian variables
   curandGenerator_t gen;
-  unsigned int N_random = 6*group_size;                           //6 because force (3) and torque (3); even
+  unsigned int N_random = 6*group_size;                           //6 because force (3) and torque (3)
   Brownian_CheckCurand( curandCreateGenerator(&gen, CURAND_RNG_PSEUDO_PHILOX4_32_10),   //fastest
 			"Integrator_RFD (create)" );
   Brownian_CheckCurand( curandSetPseudoRandomGeneratorSeed(gen, bro_data->seed_rfd),    //set the seed (different from the others)
@@ -604,17 +604,7 @@ void Integrator_RFD( float *d_Divergence, //size 11N, but only the first 6N are 
   float scale = -1.0;
   cublasSaxpy( blasHandle, N_random, &scale, d_psi, 1, &d_rhs[11*group_size], 1 );  //d_rhs[11N:17N] -= d_psi[0:6N]
 
-  // The drift is T/epsilon * ( U+ - U- ), where A(x+) u+ = b and A(x-) u- = b are the saddle
-  // problems at the positions x+- = x +- epsilon/2 * psi and U is the velocity part of u.
-  // The difference is O(epsilon) of u, so two solves to the relative tolerance tol give it
-  // with a relative error tol/epsilon (with the old choice epsilon = tol, an error of order
-  // one), and the warm-started second solve could even return u- = u+ and a zero drift.
-  // Instead the difference d = u- - u+ is solved for,
-  //
-  //     A(x-) d = A(x+) u+ - A(x-) u+ ,
-  //
-  // from a zero initial guess, to the tolerance tol relative to its own right-hand side:
-  // the residual of the first solve cancels and the error of the drift is tol, not tol/epsilon.
+  // Solve A(x+) u+ = b, then A(x-) d = A(x+) u+ - A(x-) u+ for d = u- - u+
 
   //
   // Solve in the positive direction along the random displacements
@@ -643,7 +633,7 @@ void Integrator_RFD( float *d_Divergence, //size 11N, but only the first 6N are 
 		  res_data,
 		  work_data );
 		
-  // d_rhs = A(x+) u+  (the right-hand side b is not needed any more)
+  // d_rhs = A(x+) u+
   Saddle_Multiply( d_rhs,  //output
 		   d_sol,  //input
 		   d_posPrime,
@@ -962,6 +952,7 @@ void Integrator_ComputeVelocity(     unsigned int timestep,
 						  res_data->headlist, 
 						  d_pos,
 						  box,
+						  res_data->rlub,
 						  res_data->table_dist,
 						  res_data->table_vals,
 						  res_data->table_min,

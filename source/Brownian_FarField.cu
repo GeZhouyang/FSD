@@ -10,7 +10,6 @@
 #include "Helper_Mobility.cuh"
 #include "Helper_Saddle.cuh"
 
-#include "hoomd/Saru.h"
 using namespace hoomd;
 
 #include <stdio.h>
@@ -36,62 +35,6 @@ using namespace hoomd;
 	resulting from the Lanczos Method
 */
 
-
-/*!
-  	Generate random numbers on particles
-	
-	d_psi			(output) random vector
-        group_size		(input)  number of particles
-	d_group_members		(input)  index to particle arrays
-	seed			(input)  seed for random number generation
-*/
-__global__ void Brownian_FarField_RNG_Particle_kernel(Scalar4 *d_psi,
-						      unsigned int group_size,
-						      unsigned int *d_group_members,
-						      const unsigned int seed
-						      )
-{
-  // Thread index
-  int idx = blockDim.x * blockIdx.x + threadIdx.x;
-
-  // Check if thread is in bounds, and if so do work
-  if (idx < group_size)
-    {
-      // Initialize random number generator
-      detail::Saru s(idx, seed);
-      
-      // Square root of 3 (variance of uniform distribution in [-1,1] is 1/3)
-      float sqrt3 = 1.732050807568877;
-      		
-      //
-      float randomx, randomy, randomz, randomw;
-      
-      // First bit (force)
-      randomx = s.f( -sqrt3, sqrt3 );
-      randomy = s.f( -sqrt3, sqrt3 );
-      randomz = s.f( -sqrt3, sqrt3 );
-      randomw = s.f( -sqrt3, sqrt3 );
-      
-      d_psi[ idx ] = make_scalar4( randomx, randomy, randomz, randomw );
-      
-      // Second bit (torque and Sxx)
-      randomx = s.f( -sqrt3, sqrt3 );
-      randomy = s.f( -sqrt3, sqrt3 );
-      randomz = s.f( -sqrt3, sqrt3 );
-      randomw = s.f( -sqrt3, sqrt3 );
-      
-      d_psi[ group_size + 2*idx ] = make_scalar4( randomx, randomy, randomz, randomw );
-      		
-      // Third bit (Sxy, Sxz, Syz, Syy)
-      randomx = s.f( -sqrt3, sqrt3 );
-      randomy = s.f( -sqrt3, sqrt3 );
-      randomz = s.f( -sqrt3, sqrt3 );
-      randomw = s.f( -sqrt3, sqrt3 );
-      
-      d_psi[ group_size + 2*idx+1 ] = make_scalar4( randomx, randomy, randomz, randomw );
-
-    }
-}
 
 /*!
 	Fluctuating force calculation. Step 1: Random vector on wave space grid with proper conjugacy.
@@ -173,9 +116,7 @@ __global__ void Brownian_FarField_RNG_Grid1of2_kernel(  	CUFFTCOMPLEX *gridX,
     bool jj_nyquist = ( ( jj == Ny/2 ) && ( Ny/2 == (Ny+1)/2 ) );
     bool kk_nyquist = ( ( kk == Nz/2 ) && ( Nz/2 == (Nz+1)/2 ) );
 
-    // Planes/lines that map onto themselves under k -> -k (index 0 or Nyquist).
-    // The Nyquist ones must be halved like the zero ones, otherwise both points of
-    // a conjugate pair are processed and the two threads race on each other's writes.
+    // Planes/lines that map onto themselves under k -> -k (index 0 or Nyquist)
     bool kk_self = ( kk == 0 ) || kk_nyquist;
     bool jj_self = ( jj == 0 ) || jj_nyquist;
 
@@ -309,9 +250,6 @@ __global__ void Brownian_FarField_RNG_Grid2of2_kernel(
 		
 		// Scaling factors for the current grid
 		Scalar B = ( idx == 0 ) ? 0.0 : sqrtf( tk.w );  //tk.w = H/(\eta*V*k^2) is the Hasimoto-Green factor
-		// Shape factors in double: in float the difference sin k - k cos k loses its leading
-		// digits at small k (relative error up to about 1e-6/k^3 with the fast-math sine),
-		// which matters for large boxes (small k).
 		double kd = (double) k;
 		Scalar SU = ( idx == 0 ) ? 0.0 : (Scalar)( sin( kd ) / kd ); //j0 (real)
 		Scalar SD = ( idx == 0 ) ? 0.0 : (Scalar)( 3.0 * ( sin(kd) - kd*cos(kd) ) / (kd*kd*kd) ); //3i*j1/k (imaginary!)
@@ -873,7 +811,7 @@ void Brownian_FarField_SlipVelocity(float *d_Uslip_ff,
   //zhoge: use cuRand to generate Gaussian variables
   curandGenerator_t gen;
   float *d_gauss = work_data->bro_gauss;
-  unsigned int N_random = Brownian_EvenCount( 11*group_size + 6*ker_data->NxNyNz );  //11N for real, 6NxNyNz for imaginary (even count)
+  unsigned int N_random = Brownian_EvenCount( 11*group_size + 6*ker_data->NxNyNz );  //11N for real, 6NxNyNz for imaginary
   //curandCreateGenerator(&gen, CURAND_RNG_PSEUDO_DEFAULT);       //the default generator (xorwow)
   //curandCreateGenerator(&gen, CURAND_RNG_PSEUDO_MT19937);       //too slow
   //curandCreateGenerator(&gen, CURAND_RNG_PSEUDO_MTGP32);        //fast

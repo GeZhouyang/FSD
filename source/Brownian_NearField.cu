@@ -11,7 +11,6 @@
 #include "Helper_Debug.cuh"
 #include "Helper_Precondition.cuh"
 
-#include "hoomd/Saru.h"
 using namespace hoomd;
 
 #include <stdio.h>
@@ -34,55 +33,6 @@ using namespace hoomd;
 	\file Brownian_NearField.cu
 	\brief Defines functions to compute the near-field Brownian Forces
 */
-
-/*!
-  	Generate random numbers on particles for Near-field calculation
-	
-	d_Psi_nf	(output) uniform random vector
-        group_size	(input)  number of particles
-	seed		(input)  seed for random number generation
-	T		(input)  Temperature
-	dt		(input)  Time step
-*/
-__global__ void Brownian_NearField_RNG_kernel(
-						float *d_Psi_nf,
-						unsigned int group_size,
-						const unsigned int seed,
-						const float T,
-						const float dt
-						){
-
-	// Thread index
-	int idx = blockDim.x * blockIdx.x + threadIdx.x;
-
-	// Check if thread is in bounds, and if so do work
-	if (idx < group_size) {
-
-                // Initialize random number generator
-                detail::Saru s(idx, seed);
-
-		// Scaling factor to get the variance right
-		//
-		// Fluctuation dissipation says variance is ( 2 * T / dt )
-		// 
-		// Variance of uniform random numbers on [ -1.0, 1.0 ] is 1/3
-		// so we have to multiply by 3 to get the proper variance
-		//
-		// Therefore the right scale is 3 * ( 2 * T / dt );
-		float fac = sqrtf( 3.0 * ( 2.0 * T / dt ) );
-
-		// Generate random numbers and assign to global output
-		d_Psi_nf[ 6 * idx     ] = s.f( -fac, fac );
-		d_Psi_nf[ 6 * idx + 1 ] = s.f( -fac, fac );
-		d_Psi_nf[ 6 * idx + 2 ] = s.f( -fac, fac );
-		d_Psi_nf[ 6 * idx + 3 ] = s.f( -fac, fac );
-		d_Psi_nf[ 6 * idx + 4 ] = s.f( -fac, fac );
-		d_Psi_nf[ 6 * idx + 5 ] = s.f( -fac, fac );
-
-	} // Check if thread is in bounds
-
-}
-
 
 /*!
 	Use Lanczos method to compute RFU^0.5 * psi
@@ -442,7 +392,7 @@ void Brownian_NearField_Force(Scalar *d_FBnf, // output
 			"Brownian_NearField_Force (create)" );
   Brownian_CheckCurand( curandSetPseudoRandomGeneratorSeed(gen, bro_data->seed_nf),     //set the seed (different from the ff)
 			"Brownian_NearField_Force (seed)" );
-  Brownian_CheckCurand( curandGenerateNormal(gen, d_Psi_nf, N_random, 0.0f, std_bro),   //mean 0, std as specified; 6N is even
+  Brownian_CheckCurand( curandGenerateNormal(gen, d_Psi_nf, N_random, 0.0f, std_bro),   //mean 0, std as specified
 			"Brownian_NearField_Force (generate)" );
   curandDestroyGenerator(gen);  
   

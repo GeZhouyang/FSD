@@ -7,6 +7,7 @@
 */
 #include "hoomd/ParticleData.cuh"
 #include "hoomd/HOOMDMath.h"
+using namespace hoomd;  //hoomd-v5
 
 #include <cufft.h>
 
@@ -37,7 +38,7 @@ __global__ void Stokes_SetForce_manually_kernel(
 						unsigned int *d_group_members,
 						const unsigned int *d_nneigh, 
 						unsigned int *d_nlist, 
-						const unsigned int *d_headlist,
+						const size_t *d_headlist,
 						const float ndsr,
 						const float k_n,
 						const float kappa,

@@ -47,33 +47,18 @@ void Precondition_Brownian_RFUmultiply(
 					ResistanceData *res_data
 					);
 
-void Precondition_Brownian_Undo(	
-				float *d_x,       // input/output
-				int group_size,
-				KernelData *ker_data,
-				ResistanceData *res_data
-				);
-
 void Precondition_Saddle_RFUmultiply(	
 					float *d_y,       // output
 					float *d_x,       // input
 					float *d_Scratch, // intermediate storage
 					const int *d_prcm,
 					int group_size,
-					unsigned int nnz,
-					const int   *d_L_RowPtr,
-					const int   *d_L_ColInd,
-					const float *d_L_Val,
 					cusparseHandle_t spHandle,
-        				cusparseStatus_t spStatus,
-					cusparseMatDescr_t descr_L,
-					csrsv2Info_t info_L,
-					csrsv2Info_t info_Lt,
+					cusparseSpMatDescr_t mat_L,
+					cusparseSpSVDescr_t spsvDescr_L,
+					cusparseSpSVDescr_t spsvDescr_Lt,
 					const cusparseOperation_t trans_L,
 					const cusparseOperation_t trans_Lt,
-					const cusparseSolvePolicy_t policy_L,
-					const cusparseSolvePolicy_t policy_Lt,
-					void *pBuffer,
 					dim3 grid,
 					dim3 threads
 					);

@@ -386,9 +386,9 @@ __global__ void Mobility_SetGridk_kernel(
                 gridk_value.z = ((k < (Nz+1) / 2) ? k : k - Nz) / L.z;
 
 		// Scale by 2*pi
-                gridk_value.x *= 2.0*3.1416926536;
-                gridk_value.y *= 2.0*3.1416926536;
-                gridk_value.z *= 2.0*3.1416926536;
+                gridk_value.x *= 2.0*3.1415926536;
+                gridk_value.y *= 2.0*3.1415926536;
+                gridk_value.z *= 2.0*3.1415926536;
 
 		// Compute dot(k,k) and xisq once
                 Scalar k2 = gridk_value.x*gridk_value.x + gridk_value.y*gridk_value.y + gridk_value.z*gridk_value.z;

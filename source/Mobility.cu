@@ -59,7 +59,6 @@ ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "Helper_Mobility.cuh"
 #include "Helper_Saddle.cuh"
 
-#include "hoomd/Saru.h"
 #include "hoomd/TextureTools.h"
 
 #include <stdio.h>
@@ -93,9 +92,6 @@ ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 	Mobility tensor on a vector using the Ewald sum.
 */
 
-
-//! Texture for reading table values
-scalar4_tex_t tables1_tex;
 
 /*! 
 
@@ -1060,7 +1056,7 @@ __global__ void Mobility_RealSpace_kernel(
 			      			BoxDim box,
 			      			const unsigned int *d_nneigh,
                               			const unsigned int *d_nlist,
-                              			const unsigned int *d_headlist
+                              			const size_t *d_headlist
 						){
  
 	// Index for current thread 
@@ -1125,13 +1121,14 @@ __global__ void Mobility_RealSpace_kernel(
 
                                 // Fetch relevant elements from textured table for real space interaction
                                 int r_ind = __scalar2int_rd( ewald_n * ( dist - ewald_dr ) / ( ewald_cut - ewald_dr ) );
+                                if ( r_ind > ewald_n - 1 ) r_ind = ewald_n - 1;
                                 int offset1  = 2 * r_ind;
                                 int offset2  = 2 * r_ind + 1;
 
-                                Scalar4 tewaldC1m = texFetchScalar4(d_ewaldC1, tables1_tex, offset1);   // UF and UC
-                                Scalar4 tewaldC1p = texFetchScalar4(d_ewaldC1, tables1_tex, offset1+2);
-                                Scalar4 tewaldC2m = texFetchScalar4(d_ewaldC1, tables1_tex, offset2);   // DC
-                                Scalar4 tewaldC2p = texFetchScalar4(d_ewaldC1, tables1_tex, offset2+2);
+                                Scalar4 tewaldC1m = __ldg(d_ewaldC1 + offset1);   // UF and UC  //cuda-12.9 (no texture references)
+                                Scalar4 tewaldC1p = __ldg(d_ewaldC1 + offset1+2);
+                                Scalar4 tewaldC2m = __ldg(d_ewaldC1 + offset2);   // DC
+                                Scalar4 tewaldC2p = __ldg(d_ewaldC1 + offset2+2);
 		
 				// Linear interpolation of table
 				Scalar fac = dist / ewald_dr - r_ind - Scalar(1.0);
@@ -1275,7 +1272,7 @@ void Mobility_RealSpaceFTS(
 				Scalar2 self,
 				const unsigned int *d_nneigh,
                         	const unsigned int *d_nlist,
-                        	const unsigned int *d_headlist,
+                        	const size_t *d_headlist,
 				dim3 grid,
 				dim3 threads
 				){

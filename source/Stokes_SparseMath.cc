@@ -131,31 +131,20 @@ void Stokes::setSparseMath(){
 	cusparseSetMatIndexBase( descr_R, CUSPARSE_INDEX_BASE_ZERO );
 	cusparseSetMatType( descr_R, CUSPARSE_MATRIX_TYPE_GENERAL );
 
-	descr_L = 0;
-	cusparseCreateMatDescr( &descr_L );
-	cusparseSetMatDiagType( descr_L, CUSPARSE_DIAG_TYPE_NON_UNIT );
-	cusparseSetMatType( descr_L, CUSPARSE_MATRIX_TYPE_GENERAL );
-	cusparseSetMatFillMode( descr_L, CUSPARSE_FILL_MODE_LOWER );
-	cusparseSetMatIndexBase( descr_L, CUSPARSE_INDEX_BASE_ZERO );
- 
 	// 2. Operations for the triangular matrix solves
         trans_L = CUSPARSE_OPERATION_NON_TRANSPOSE;
         trans_Lt = CUSPARSE_OPERATION_TRANSPOSE;
 
         // 3. Create info structures for cuSPARSE solves
         // 	We need one info for csric02 (incomplete Cholesky) 
-	//	and two info's for csrsv2 (Lower and upper triangular solves)
+	//	and two SpSV descriptors (Lower and upper triangular solves)
         info_R = 0; // Info structures required for setting buffer size
-        info_L = 0;
-	info_Lt = 0;
         cusparseCreateCsric02Info(&info_R);
-        cusparseCreateCsrsv2Info(&info_L);
-        cusparseCreateCsrsv2Info(&info_Lt);
+        cusparseSpSV_createDescr(&spsvDescr_L);  //cuda-12.9 (SpSV replaces csrsv2)
+        cusparseSpSV_createDescr(&spsvDescr_Lt);
 
 	// 4. Level output information for cuSPARSE solves
         policy_R = CUSPARSE_SOLVE_POLICY_NO_LEVEL;
-        policy_L = CUSPARSE_SOLVE_POLICY_NO_LEVEL;
-        policy_Lt = CUSPARSE_SOLVE_POLICY_USE_LEVEL;
 	
 	// Initialize cuBLAS
 	cublasCreate( &blasHandle );  //zhoge: Was here probably because initially only used for lubrication

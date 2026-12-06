@@ -33,14 +33,16 @@
 #error This header cannot be compiled by nvcc
 #endif
 
-#include <hoomd/extern/pybind/include/pybind11/pybind11.h>
-#include <hoomd/extern/pybind/include/pybind11/stl.h> // lets us pass arrays from python to c++
+#include <pybind11/pybind11.h>
+#include <pybind11/stl.h> // lets us pass arrays from python to c++
+
+using namespace hoomd;  //hoomd-v5
 
 //! Integrates the system forward considering hydrodynamic interactions by GPU
 /*! Implements overdamped integration (one step) through IntegrationMethodTwoStep interface, runs on the GPU
 */
 
-class Stokes : public IntegrationMethodTwoStep
+class Stokes : public hoomd::md::IntegrationMethodTwoStep
 {
 public:
   //! Constructs the integration method and associates it with the system
@@ -48,7 +50,7 @@ public:
 		std::shared_ptr<ParticleGroup> group,
 		std::shared_ptr<Variant> T,
 		unsigned int seed,
-		std::shared_ptr<NeighborList> nlist_ewald,
+		std::shared_ptr<hoomd::md::NeighborList> nlist_ewald,
 		Scalar xi,
 		Scalar error,
 		std::string fileprefix,
@@ -66,12 +68,16 @@ public:
   {
     m_T = T;
   }
+  std::shared_ptr<Variant> getT()
+  {
+    return m_T;
+  }
 
   //! Performs the first step of the integration
-  virtual void integrateStepOne(unsigned int timestep);
+  virtual void integrateStepOne(uint64_t timestep);
 
   //! Performs the second step of the integration
-  virtual void integrateStepTwo(unsigned int timestep);
+  virtual void integrateStepTwo(uint64_t timestep);
 
   //! Set the table for resistance coefficients
   void setResistanceTable();
@@ -115,7 +121,7 @@ protected:
         
   cufftHandle plan;       //!< Used for the Fast Fourier Transformations performed on the GPU
         
-  std::shared_ptr<NeighborList> m_nlist_ewald;  //!< The neighborlist to use for the mobility computation
+  std::shared_ptr<hoomd::md::NeighborList> m_nlist_ewald;  //!< The neighborlist to use for the mobility computation
 
   unsigned int m_shear_offset; //!< Offset time of the shear
 
@@ -223,15 +229,12 @@ protected:
   cusparseHandle_t spHandle;       //!< Opaque handle for cuSPARSE operations
   cusparseStatus_t spStatus;       //!< cuSPARSE function success/failure output
   cusparseMatDescr_t descr_R;      //!< cuSPARSE matrix descriptor for resistance tensor
-  cusparseMatDescr_t descr_L;      //!< cuSPARSE matrix descriptor for lower cholesky of R
   cusparseOperation_t trans_L;     //!< Transpose option for lower Cholesky factor, L
   cusparseOperation_t trans_Lt;    //!< Transpose option for upper Cholesky factor, L^T
   csric02Info_t info_R;            //!< Opaque solver information for cuSPARSE operations on R
-  csrsv2Info_t info_L;             //!< Opaque solver information for cuSPARSE operations on L
-  csrsv2Info_t info_Lt;            //!< Opaque solver information for cuSPARSE operations on L^T
+  cusparseSpSVDescr_t spsvDescr_L;  //!< SpSV descriptor for L  //cuda-12.9 (SpSV replaces csrsv2)
+  cusparseSpSVDescr_t spsvDescr_Lt; //!< SpSV descriptor for L^T
   cusparseSolvePolicy_t policy_R;  //!< Solve level output for R
-  cusparseSolvePolicy_t policy_L;  //!< Solve level output for L
-  cusparseSolvePolicy_t policy_Lt; //!< Solve level output for L^T
   int m_pBufferSize;               //!< Buffer size for cuSPARSE calculations
 
   GPUArray<float> m_Scratch1;     //!< 6*N, Scratch storage for re-ordered matrix-vector multiplication 

@@ -18,6 +18,7 @@ using namespace std;
 #include <iostream>
 #include <string>
 #include <random>
+#include <stdexcept>
 
 #include <cuda_runtime.h>
 #include <cublas_v2.h>
@@ -48,7 +49,7 @@ Stokes::Stokes(std::shared_ptr<SystemDefinition> sysdef,
                std::shared_ptr<ParticleGroup> group,
 	       std::shared_ptr<Variant> T,
 	       unsigned int seed,
-	       std::shared_ptr<NeighborList> nlist_ewald,
+	       std::shared_ptr<hoomd::md::NeighborList> nlist_ewald,
 	       Scalar xi,
 	       Scalar error,
 	       std::string fileprefix,
@@ -98,11 +99,10 @@ Stokes::~Stokes()
 	cusparseDestroy(spHandle);
 
 	cusparseDestroyMatDescr(descr_R);
-	cusparseDestroyMatDescr(descr_L);
 
 	cusparseDestroyCsric02Info(info_R);
-	cusparseDestroyCsrsv2Info(info_L);
-	cusparseDestroyCsrsv2Info(info_Lt);
+	cusparseSpSV_destroyDescr(spsvDescr_L);
+	cusparseSpSV_destroyDescr(spsvDescr_Lt);
 	
 	// Clean up cuBLAS handle
 	cublasDestroy( blasHandle );
@@ -122,10 +122,6 @@ void Stokes::setParams()
 	m_m_Lanczos_ff = 2;
 	m_m_Lanczos_nf = 2;
 
-	// Displacement of the random finite difference (Integrator_RFD), in radii. Independent of
-	// the solver tolerance: the difference of the two solves is solved for directly, so its
-	// accuracy does not depend on error/epsilon. 1e-3 resolves the displacement in single
-	// precision and stays below the regularized lubrication gap.
 	m_rfd_epsilon = 1.0e-3;
 
 	// At first only need to add identity, then increase if necessary  (used in Precondition.cu for the Cholesky decomposition)
@@ -163,7 +159,7 @@ void Stokes::setParams()
 		printf("    xi = %f \n    rcut = %f \n    box = ( %f %f %f ) \n", m_xi, m_ewald_cut, L.x, L.y, L.z );
 		printf("Increase xi to %f or larger to fix. \n", new_xi );
 		
-		exit(EXIT_FAILURE);
+		throw std::runtime_error("PSEv3: real space Ewald cutoff radius is too large");
 
 	}
 	// initially, at least two points for the smallest wave length (modified to be multiples of 2,3,5 later)
@@ -231,7 +227,7 @@ void Stokes::setParams()
 		printf("My = %i \n", m_Ny);
 		printf("Mz = %i \n", m_Nz);
 
-		exit(EXIT_FAILURE);
+		throw std::runtime_error("PSEv3: number of Fourier nodes exceeds 512^3");
 	}
 
         // Maximum eigenvalue of A'*A to scale support, P, for spreading on 
@@ -261,7 +257,7 @@ void Stokes::setParams()
 		printf("( Mx, My, Mz ) = ( %i, %i, %i ) \n", m_Nx, m_Ny, m_Nz);
 		printf("Support Size, P = %i \n", m_gaussP);
 
-		exit(EXIT_FAILURE);
+		throw std::runtime_error("PSEv3: quadrature support exceeds the grid");
 	}
 
 	// Print summary to command line output
@@ -740,7 +736,7 @@ void Stokes::OutputData( unsigned int timestep, BoxDim box, Scalar current_shear
   ArrayHandle<unsigned int> h_tag_array(     m_pdata->getTags(),              access_location::host, access_mode::read);
   ArrayHandle<unsigned int> h_nneigh_ewald(  m_nlist_ewald->getNNeighArray(), access_location::host, access_mode::read);
   ArrayHandle<unsigned int> h_nlist_ewald(   m_nlist_ewald->getNListArray(),  access_location::host, access_mode::read);
-  ArrayHandle<unsigned int> h_headlist_ewald(m_nlist_ewald->getHeadList(),    access_location::host, access_mode::read);
+  ArrayHandle<size_t> h_headlist_ewald(m_nlist_ewald->getHeadList(),    access_location::host, access_mode::read);
 
   // Format the timestep to a string
   std::ostringstream timestep_str;
@@ -860,7 +856,7 @@ void Stokes::OutputData( unsigned int timestep, BoxDim box, Scalar current_shear
 	      printf("Neighb particle position: %12.3e %12.3e %12.3e \n", posj.x, posj.y, posj.z);
 	      printf("Distance vector: %12.3e %12.3e %12.3e \n", R.x, R.y, R.z);
 	      printf("Program aborted. \n");
-	      exit(1);
+	      throw std::runtime_error("PSEv3: large overlap");
 	    }
 	}
       else
@@ -1018,7 +1014,6 @@ void Stokes::AllocateWorkSpaces(){
 	cudaMalloc( (void**)&dot_sum, grid_for_dot*sizeof(Scalar) );
 
 	//zhoge: 11N for the real space noise, 6NxNyNz for the wave sapce noise
-	// (+1: cuRAND needs an even count, see Brownian_EvenCount in Helper_Brownian.cuh)
 	cudaMalloc( (void**)&m_work_bro_gauss,		(11*group_size + 6*m_Nx*m_Ny*m_Nz + 1) * sizeof(float) );  
 
 	// Variables for far-field Lanczos iteration
@@ -1201,12 +1196,8 @@ void Stokes::setFriction( std::string friction_type,
   Run the integration method.
   Particle positions and velocities are moved forward to timestep+1 
 */
-void Stokes::integrateStepOne(unsigned int timestep)
+void Stokes::integrateStepOne(uint64_t timestep)
 {
-
-  // profile this step
-  if (m_prof)
-    m_prof->push(m_exec_conf, "Stokes step 1 (no step 2)");
   
   // Consistency check
   unsigned int group_size = m_group->getNumMembers();
@@ -1293,6 +1284,7 @@ void Stokes::integrateStepOne(unsigned int timestep)
 	
   //// Generate a list (3N) of random variables for the rotational diffusion (noise)
   //// from an identical and independent Gaussian distribution
+  {  //hoomd-v5 (local scope, no double acquire)
   ArrayHandle<Scalar3> h_noise_ang(m_noise_ang, access_location::host, access_mode::overwrite);
 
   float noise_mean, noise_stdd;
@@ -1309,9 +1301,11 @@ void Stokes::integrateStepOne(unsigned int timestep)
 
     h_noise_ang.data[i] = make_scalar3(randx,randy,randz);
   }
+  }
 
 
   // Initialize squirmer masks on the host, at every timestep (index to tag mapping may change)
+  {  //hoomd-v5 (local scope, no double acquire)
   ArrayHandle<unsigned int> h_index_array(m_group->getIndexArray(), access_location::host, access_mode::read);
   ArrayHandle<unsigned int> h_tag_array(m_pdata->getTags(),         access_location::host, access_mode::read);
   ArrayHandle<float>        h_sqm_B1_mask(m_sqm_B1_mask,            access_location::host, access_mode::overwrite); 
@@ -1328,7 +1322,7 @@ void Stokes::integrateStepOne(unsigned int timestep)
     if (i != idx){
       printf("particle index: %10i %10i\n", i, idx);
       printf("i and idx don't match. Exit the program.\n");
-      exit(1);
+      throw std::runtime_error("PSEv3: group index mismatch");
     }
 	  
     if (h_tag_array.data[i] < m_N_mix)
@@ -1351,6 +1345,7 @@ void Stokes::integrateStepOne(unsigned int timestep)
 	
       }
   } //for loop
+  }
 
   
   // Initial output (before updating)
@@ -1364,10 +1359,11 @@ void Stokes::integrateStepOne(unsigned int timestep)
   // *****************************
 
   
+  {  //hoomd-v5 (local scope, no double acquire)
   // Neighbor lists
   ArrayHandle<unsigned int> d_nneigh_ewald(   m_nlist_ewald->getNNeighArray(), access_location::device, access_mode::read );
   ArrayHandle<unsigned int> d_nlist_ewald(    m_nlist_ewald->getNListArray(),  access_location::device, access_mode::read );
-  ArrayHandle<unsigned int> d_headlist_ewald( m_nlist_ewald->getHeadList(),    access_location::device, access_mode::read );
+  ArrayHandle<size_t> d_headlist_ewald( m_nlist_ewald->getHeadList(),    access_location::device, access_mode::read );
 	
   // Pruned neighbor list for lubrication preconditioner (constructed in Precondition_Wrap)
   ArrayHandle<unsigned int> d_nneigh_pruned(   m_nneigh_pruned,   access_location::device, access_mode::readwrite );
@@ -1461,7 +1457,7 @@ void Stokes::integrateStepOne(unsigned int timestep)
 			     m_seed_rfd,
 			     m_m_Lanczos_ff,
 			     m_m_Lanczos_nf,
-			     float(m_T->getValue(timestep)),
+			     float((*m_T)(timestep)),
 			     m_rfd_epsilon,
 			     m_work_rfd_rhs,
 			     m_work_rfd_sol,
@@ -1534,15 +1530,15 @@ void Stokes::integrateStepOne(unsigned int timestep)
 			       spHandle,
 			       spStatus,
 			       descr_R,
-			       descr_L,
 			       trans_L,
 			       trans_Lt,
 			       info_R,
-			       info_L,
-			       info_Lt,
+			       spsvDescr_L,
+			       spsvDescr_Lt,
+			       NULL,  //mat_L, set in Precondition_Wrap
+			       NULL,  //spsvBuffer_L
+			       NULL,  //spsvBuffer_Lt
 			       policy_R,
-			       policy_L,
-			       policy_Lt,
 			       m_pBufferSize,
 			       d_Scratch1.data,
 			       d_Scratch2.data,
@@ -1674,6 +1670,8 @@ void Stokes::integrateStepOne(unsigned int timestep)
   m_ichol_relaxer = ( ( timestep % 5 == 0 ) || ( m_ichol_relaxer > 1024.0 ) ) ? 1.0 : res_data->ichol_relaxer;
 
 
+  }
+
   // Output if the period is set (*after* updating, because the indices may change at the next time step)
   if ( ( m_period > 0 ) && ( int(timestep+1) % m_period == 0 ) ) {
     OutputData(int(timestep+1), box, current_shear_rate);
@@ -1684,29 +1682,25 @@ void Stokes::integrateStepOne(unsigned int timestep)
   if (m_exec_conf->isCUDAErrorCheckingEnabled())
     CHECK_CUDA_ERROR();
 
-  // done profiling
-  if (m_prof)
-    m_prof->pop(m_exec_conf);
-
 }
 
 /*! \param timestep Current time step
 	\post Nothing is done.
 */
-void Stokes::integrateStepTwo(unsigned int timestep)
+void Stokes::integrateStepTwo(uint64_t timestep)
 {
 }
 
 void export_Stokes(pybind11::module& m)
 {
-  pybind11::class_<Stokes, std::shared_ptr<Stokes> > (m, "Stokes", pybind11::base<IntegrationMethodTwoStep>())
+  pybind11::class_<Stokes, hoomd::md::IntegrationMethodTwoStep, std::shared_ptr<Stokes> > (m, "Stokes")
     .def(pybind11::init< std::shared_ptr<SystemDefinition>, std::shared_ptr<ParticleGroup>, std::shared_ptr<Variant>,
-	 unsigned int, std::shared_ptr<NeighborList>, Scalar, Scalar, std::string, int,
+	 unsigned int, std::shared_ptr<hoomd::md::NeighborList>, Scalar, Scalar, std::string, int,
 	 Scalar, Scalar, Scalar, Scalar, Scalar, Scalar, Scalar, unsigned int, Scalar, Scalar,
 	 Scalar, Scalar, Scalar >() )
     //In the line above, I added ndsr, kappa, k_n, beta_AF, epsq, sqm_B1, sqm_B2, N_mix, coef_B1_mask, coef_B2_mask,
     //rot_diff, T_ext, omega_ext (zhoge)
-    .def("setT", &Stokes::setT)
+    .def_property("T", &Stokes::getT, &Stokes::setT)
     .def("setShear", &Stokes::setShear)
     .def("setParams", &Stokes::setParams)
     .def("OutputData", &Stokes::OutputData)
