@@ -106,6 +106,7 @@ ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 	d_group_members	(input)		index of particles within the integration group
 	group_size	(input)		number of particles
 	box		(input)		periodic box information
+	box_next	(input)		periodic box at t+dt
 	bro_data	(input)		structure containing data for Brownian calculations
 	mob_data	(input)		structure containing data for Mobility calculations
 	res_data	(input)		structure containing data for lubrication resistance calculations
@@ -135,6 +136,7 @@ cudaError_t Stokes_StepOne(     unsigned int timestep,
                         	unsigned int *d_group_members,
                         	unsigned int group_size,
                         	const BoxDim& box,
+                        	const BoxDim& box_next,
 				BrownianData *bro_data,
 				MobilityData *mob_data,
 				ResistanceData *res_data,
@@ -253,7 +255,7 @@ cudaError_t Stokes_StepOne(     unsigned int timestep,
 								d_image,
 								d_group_members,
 								group_size,
-								box,
+								box_next,  //box at t+dt
 								dt,
 								shear_rate
 								);

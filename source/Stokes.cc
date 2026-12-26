@@ -1207,8 +1207,14 @@ void Stokes::integrateStepOne(uint64_t timestep)
 	
   BoxDim box = m_pdata->getBox();
 
-  // Calculate the shear rate of the current timestep
-  Scalar current_shear_rate = m_shear_func -> getShearRate(timestep);
+  // Mean shear rate of the step
+  Scalar current_shear_rate = 0.5*( m_shear_func->getShearRate(timestep) + m_shear_func->getShearRate(timestep+1) );
+
+  // Box at t+dt
+  BoxDim box_next = box;
+  double strain_step = m_shear_func->getStrain(timestep+1) - m_shear_func->getStrain(timestep);
+  if ( strain_step != 0.0 )
+    box_next.setTiltFactors( box.getTiltFactorXY() + Scalar(strain_step), box.getTiltFactorXZ(), box.getTiltFactorYZ() );
 
   // Recompute neighbor lists ( if needed )	
   m_nlist_ewald->compute(timestep);
@@ -1624,6 +1630,7 @@ void Stokes::integrateStepOne(uint64_t timestep)
 		  d_index_array.data,    
 		  group_size,	       
 		  box,		       
+		  box_next,              //box at t+dt
 		  bro_data,	       
 		  mob_data,	       
 		  res_data,	       
@@ -1674,7 +1681,7 @@ void Stokes::integrateStepOne(uint64_t timestep)
 
   // Output if the period is set (*after* updating, because the indices may change at the next time step)
   if ( ( m_period > 0 ) && ( int(timestep+1) % m_period == 0 ) ) {
-    OutputData(int(timestep+1), box, current_shear_rate);
+    OutputData(int(timestep+1), box_next, current_shear_rate);
   }
 
 	
